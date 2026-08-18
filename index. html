@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Dolphy Messenger</title>
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0d0d0d;color:#e0e0e0;font-family:system-ui,-apple-system,sans-serif;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.header{background:#1a1a1a;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #2a2a2a;flex-shrink:0}
+.header h1{font-size:17px;color:#fff}
+.header .badge{background:#4caf50;color:#fff;padding:2px 10px;border-radius:20px;font-size:10px}
+#app{flex:1;display:flex;overflow:hidden}
+#contacts{width:100%;display:flex;flex-direction:column;overflow:hidden}
+#contacts-list{flex:1;overflow-y:auto;padding:8px}
+#chat{display:none;flex:1;flex-direction:column;overflow:hidden}
+.contact{display:flex;align-items:center;padding:10px 12px;background:#1a1a1a;border-radius:10px;margin-bottom:6px;cursor:pointer;transition:background .2s}
+.contact:active{background:#2a2a2a}
+.contact .avatar{font-size:24px;margin-right:10px;width:36px;text-align:center}
+.contact .info{flex:1}
+.contact .name{font-size:14px;color:#fff;font-weight:500}
+.contact .last-msg{font-size:11px;color:#666;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.contact .unread{background:#4caf50;color:#fff;border-radius:50%;padding:2px 6px;font-size:10px;font-weight:600}
+.contact .status{font-size:10px;margin-left:4px}
+.online{color:#4caf50}
+.offline{color:#666}
+#messages{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:6px;background:#0d0d0d}
+.message{max-width:80%;padding:8px 12px;border-radius:12px;font-size:13px;word-wrap:break-word}
+.message.mine{background:#1565c0;color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.message.theirs{background:#1a1a1a;color:#e0e0e0;align-self:flex-start;border-bottom-left-radius:4px}
+.message .time{font-size:9px;color:#888;display:block;margin-top:2px;text-align:right}
+.message.mine .time{color:#88bbee}
+#input-area{display:flex;padding:8px;background:#1a1a1a;border-top:1px solid #2a2a2a;gap:8px;flex-shrink:0}
+#input-area input{flex:1;padding:10px 14px;background:#0d0d0d;border:1px solid #2a2a2a;border-radius:10px;color:#fff;font-size:14px;outline:none}
+#input-area input:focus{border-color:#1565c0}
+#input-area button{padding:10px 20px;background:#4caf50;border:none;border-radius:10px;color:#fff;font-weight:600;cursor:pointer}
+.back-btn{background:transparent;border:none;color:#fff;font-size:16px;cursor:pointer;padding:4px 8px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:8px 16px;border-radius:8px;font-size:12px;opacity:0;transition:0.3s;pointer-events:none;z-index:100}
+.toast.show{opacity:1}
+.typing-indicator{font-size:11px;color:#888;padding:4px 12px;font-style:italic}
+.top-bar{display:flex;align-items:center;gap:8px;flex:1}
+.top-bar .avatar{font-size:20px}
+.top-bar .name{font-size:15px;font-weight:600;color:#fff}
+.top-bar .status{font-size:11px;color:#666}
+.add-area{display:flex;gap:8px;padding:8px;background:#1a1a1a;border-bottom:1px solid #2a2a2a;flex-shrink:0}
+.add-area input{flex:1;padding:8px 12px;background:#0d0d0d;border:1px solid #2a2a2a;border-radius:8px;color:#fff;font-size:13px;outline:none}
+.add-area button{padding:8px 16px;background:#1565c0;border:none;border-radius:8px;color:#fff;font-weight:600;cursor:pointer}
+.login-area{display:flex;flex-direction:column;gap:12px;padding:30px 20px;max-width:400px;margin:auto;width:100%}
+.login-area input{padding:12px 16px;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:10px;color:#fff;font-size:14px}
+.login-area button{padding:14px;background:#4caf50;border:none;border-radius:10px;color:#fff;font-weight:600;font-size:16px;cursor:pointer}
+.login-area .error{color:#f44336;font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+
+<div id="login-screen" style="display:flex;flex:1;align-items:center;justify-content:center;">
+  <div class="login-area">
+    <h2 style="text-align:center;color:#fff;">💬 Dolphy Messenger</h2>
+    <p style="text-align:center;color:#666;font-size:13px;">Введи имя пользователя</p>
+    <input type="text" id="login-username" placeholder="Твой ник">
+    <div id="login-error" class="error"></div>
+    <button onclick="login()">🔑 Войти</button>
+    <button onclick="register()" style="background:#1565c0;">📝 Зарегистрироваться</button>
+  </div>
+</div>
+
+<div id="app" style="display:none;flex-direction:column;height:100%;">
+  <div class="header">
+    <div class="top-bar">
+      <span id="back-btn" class="back-btn" style="display:none" onclick="backToContacts()">←</span>
+      <span id="header-avatar" style="font-size:20px;">👤</span>
+      <div>
+        <div id="header-title" style="font-weight:600;font-size:15px;color:#fff;">Dolphy Messenger</div>
+        <div id="header-status" style="font-size:11px;color:#666;">Онлайн</div>
+      </div>
+    </div>
+    <span class="badge" id="status-badge">● Онлайн</span>
+  </div>
+
+  <div id="app-body" style="display:flex;flex:1;overflow:hidden;">
+    <div id="contacts">
+      <div class="add-area">
+        <input type="text" id="search-input" placeholder="🔍 Поиск пользователей..." oninput="searchUsers()">
+      </div>
+      <div id="contacts-list"></div>
+    </div>
+    <div id="chat">
+      <div id="messages"></div>
+      <div id="typing-indicator" class="typing-indicator" style="display:none;"></div>
+      <div id="input-area">
+        <input type="text" id="msg-input" placeholder="Сообщение..." onkeydown="if(event.key==='Enter')sendMessage()">
+        <button onclick="sendMessage()">📤</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const SERVER_URL = window.location.origin;
+let currentUser = null;
+let currentContact = null;
+let socket = null;
+let allUsers = [];
+let messagesCache = {};
+let searchResults = [];
+
+async function login() {
+  const username = document.getElementById('login-username').value.trim();
+  if (!username) { showToast('⚠️ Введи имя'); return; }
+  
+  const resp = await apiFetch('/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username })
+  });
+  
+  if (resp && resp.status === 'ok') {
+    currentUser = resp;
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('app').style.display = 'flex';
+    document.getElementById('header-title').textContent = '💬 ' + resp.name;
+    connectSocket();
+    loadUsers();
+    loadContacts();
+    setInterval(loadUsers, 10000);
+    showToast('✅ Добро пожаловать, ' + resp.name);
+  } else {
+    document.getElementById('login-error').textContent = resp?.error || 'Ошибка входа';
+  }
+}
+
+async function register() {
+  const username = document.getElementById('login-username').value.trim();
+  if (!username) { showToast('⚠️ Введи имя'); return; }
+  
+  const resp = await apiFetch('/api/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, name: username })
+  });
+  
+  if (resp && resp.status === 'ok') {
+    showToast('✅ Зарегистрирован! Теперь войдите');
+    document.getElementById('login-error').textContent = '';
+  } else {
+    document.getElementById('login-error').textContent = resp?.error || 'Ошибка регистрации';
+  }
+}
+
+async function apiFetch(endpoint, options) {
+  try {
+    const resp = await fetch(SERVER_URL + endpoint, options);
+    return await resp.json();
+  } catch(e) {
+    showToast('❌ Ошибка соединения');
+    return null;
+  }
+}
+
+function connectSocket() {
+  socket = io(SERVER_URL);
+  socket.on('connect', function() {
+    showToast('✅ Подключено');
+    socket.emit('join', { user_id: currentUser.user_id });
+    document.getElementById('status-badge').textContent = '● Онлайн';
+    document.getElementById('status-badge').style.color = '#4caf50';
+    document.getElementById('header-status').textContent = 'Онлайн';
+  });
+  socket.on('disconnect', function() {
+    showToast('❌ Отключено');
+    document.getElementById('status-badge').textContent = '● Офлайн';
+    document.getElementById('status-badge').style.color = '#666';
+    document.getElementById('header-status').textContent = 'Офлайн';
+  });
+  socket.on('new_message', function(data) {
+    if (!messagesCache[data.from_user]) messagesCache[data.from_user] = [];
+    messagesCache[data.from_user].push(data);
+    if (data.from_user === currentContact) {
+      addMessage(data, false);
+    }
+    loadContacts();
+    showToast('📩 Новое сообщение');
+  });
+  socket.on('user_status', function(data) {
+    loadUsers();
+    loadContacts();
+  });
+  socket.on('typing', function(data) {
+    if (data.from_user === currentContact) {
+      document.getElementById('typing-indicator').textContent = '✏️ Печатает...';
+      document.getElementById('typing-indicator').style.display = 'block';
+      clearTimeout(window.typingTimeout);
+      window.typingTimeout = setTimeout(() => {
+        document.getElementById('typing-indicator').style.display = 'none';
+      }, 2000);
+    }
+  });
+}
+
+async function loadUsers() {
+  const data = await apiFetch('/api/users');
+  if (data) allUsers = data;
+}
+
+async function loadContacts() {
+  const data = await apiFetch('/api/contacts/' + currentUser.user_id);
+  if (data) renderContacts(data);
+}
+
+async function loadMessages(contactId) {
+  const data = await apiFetch('/api/messages/' + currentUser.user_id + '/' + contactId);
+  if (data) {
+    messagesCache[contactId] = data;
+    renderMessages(data);
+  }
+}
+
+async function searchUsers() {
+  // Простой поиск среди всех пользователей
+  const query = document.getElementById('search-input').value.trim().toLowerCase();
+  if (!query) { loadContacts(); return; }
+  const results = allUsers.filter(u => 
+    u.id !== currentUser.user_id && 
+    (u.username.toLowerCase().includes(query) || u.name.toLowerCase().includes(query))
+  );
+  renderSearchResults(results);
+}
+
+async function addContactRequest(contactId) {
+  await apiFetch('/api/contacts/request', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: currentUser.user_id, contact_id: contactId })
+  });
+  showToast('📩 Запрос отправлен');
+  loadContacts();
+}
+
+function renderContacts(contacts) {
+  const container = document.getElementById('contacts-list');
+  if (currentContact) {
+    document.getElementById('contacts').style.display = 'none';
+    document.getElementById('chat').style.display = 'flex';
+    document.getElementById('back-btn').style.display = 'inline';
+    const contact = contacts.find(c => c.id === currentContact);
+    if (contact) {
+      document.getElementById('header-avatar').textContent = contact.avatar || '👤';
+      document.getElementById('header-title').textContent = contact.name || contact.username;
+      document.getElementById('header-status').textContent = contact.status === 'online' ? '🟢 Онлайн' : '⚫ Офлайн';
+    }
+    return;
+  }
+  
+  document.getElementById('contacts').style.display = 'block';
+  document.getElementById('chat').style.display = 'none';
+  document.getElementById('back-btn').style.display = 'none';
+  document.getElementById('header-avatar').textContent = '👤';
+  document.getElementById('header-title').textContent = '💬 Dolphy Messenger';
+  document.getElementById('header-status').textContent = currentUser ? currentUser.name : '';
+
+  if (!contacts || contacts.length === 0) {
+    container.innerHTML = `<div style="text-align:center;padding:40px;color:#666;">👤 Нет контактов<br><span style="font-size:11px;">Найди пользователя через поиск</span></div>`;
+    return;
+  }
+
+  container.innerHTML = contacts.map(c => {
+    const unread = getUnreadCount(c.id);
+    const lastMsg = getLastMessage(c.id);
+    return `
+      <div class="contact" onclick="openChat('${c.id}')">
+        <div class="avatar">${c.avatar || '👤'}</div>
+        <div class="info">
+          <div class="name">${c.name || c.username} <span class="status ${c.status === 'online' ? 'online' : 'offline'}">${c.status === 'online' ? '●' : '○'}</span></div>
+          <div class="last-msg">${lastMsg || 'Нет сообщений'}</div>
+        </div>
+        ${unread > 0 ? `<span class="unread">${unread}</span>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function renderSearchResults(results) {
+  const container = document.getElementById('contacts-list');
+  if (!results || results.length === 0) {
+    container.innerHTML = '<div style="text-align:center;padding:40px;color:#666;">🔍 Пользователи не найдены</div>';
+    return;
+  }
+  container.innerHTML = results.map(u => `
+    <div class="contact" onclick="addContactRequest('${u.id}')">
+      <div class="avatar">${u.avatar || '👤'}</div>
+      <div class="info">
+        <div class="name">${u.name || u.username} <span style="font-size:10px;color:#666;">@${u.username}</span></div>
+        <div class="last-msg">${u.status === 'online' ? '🟢 Онлайн' : '⚫ Офлайн'}</div>
+      </div>
+      <span style="font-size:12px;color:#1565c0;">➕ Добавить</span>
+    </div>
+  `).join('');
+}
+
+function renderMessages(messages) {
+  const container = document.getElementById('messages');
+  if (!messages || messages.length === 0) {
+    container.innerHTML = '<div style="text-align:center;padding:40px;color:#666;">📭 Нет сообщений</div>';
+    return;
+  }
+  container.innerHTML = messages.map(m => `
+    <div class="message ${m.from_user === currentUser.user_id ? 'mine' : 'theirs'}">
+      ${m.text}
+      <span class="time">${new Date(m.timestamp * 1000).toLocaleTimeString()}</span>
+    </div>
+  `).join('');
+  container.scrollTop = container.scrollHeight;
+}
+
+function addMessage(msg, isMine) {
+  const container = document.getElementById('messages');
+  if (container.querySelector('.empty-placeholder')) {
+    container.innerHTML = '';
+  }
+  const div = document.createElement('div');
+  div.className = 'message ' + (isMine ? 'mine' : 'theirs');
+  div.innerHTML = msg.text + `<span class="time">${new Date(msg.timestamp * 1000).toLocaleTimeString()}</span>`;
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+}
+
+function getUnreadCount(contactId) {
+  const msgs = messagesCache[contactId] || [];
+  return msgs.filter(m => m.from_user === contactId && !m.read).length;
+}
+
+function getLastMessage(contactId) {
+  const msgs = messagesCache[contactId] || [];
+  if (msgs.length === 0) return null;
+  const last = msgs[msgs.length - 1];
+  return (last.from_user === currentUser.user_id ? 'Вы: ' : '') + last.text;
+}
+
+function openChat(contactId) {
+  currentContact = contactId;
+  loadContacts();
+  loadMessages(contactId);
+}
+
+function backToContacts() {
+  currentContact = null;
+  loadContacts();
+}
+
+function sendMessage() {
+  const input = document.getElementById('msg-input');
+  const text = input.value.trim();
+  if (!text || !currentContact) return;
+  
+  apiFetch('/api/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from_user: currentUser.user_id, to_user: currentContact, text: text })
+  });
+  
+  const msg = { from_user: currentUser.user_id, to_user: currentContact, text: text, timestamp: Math.floor(Date.now()/1000), read: 1 };
+  if (!messagesCache[currentContact]) messagesCache[currentContact] = [];
+  messagesCache[currentContact].push(msg);
+  addMessage(msg, true);
+  loadContacts();
+  input.value = '';
+}
+
+function showToast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+// Enter для логина
+document.getElementById('login-username').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') login();
+});
+
+// Автогенерация имени
+document.getElementById('login-username').value = 'User_' + Math.floor(Math.random() * 1000);
+</script>
+</body>
+</html>
